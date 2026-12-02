@@ -23,6 +23,7 @@ import java.net.*;
 import java.time.*;
 import java.util.*;
 import java.util.concurrent.*;
+import java.util.concurrent.atomic.*;
 
 import org.ice4j.*;
 import org.ice4j.ice.harvest.*;
@@ -108,6 +109,12 @@ public class Component
      * The pair that has been selected for use by ICE processing
      */
     private CandidatePair selectedPair;
+
+    /**
+     * The first pair of this component which was nominated, or {@code null} if none has been. See
+     * {@link #getNominatedPair()}.
+     */
+    private final AtomicReference<CandidatePair> nominatedPair = new AtomicReference<>();
 
     /**
      * The default <tt>RemoteCandidate</tt> for this component or in other
@@ -1331,6 +1338,41 @@ public class Component
         LocalCandidate local = pair.getLocalCandidate();
         LocalCandidate base = local.getBase();
         return (base != null ? base : local).getTransportAddress();
+    }
+
+    /**
+     * Returns the first {@link CandidatePair} of this component which was nominated, or {@code null} if none has
+     * been. For the controlling agent that is the pair which it nominated, whether or not the nomination has been
+     * confirmed yet (and so before a pair is selected). For the controlled agent it is the first pair for which the
+     * nomination by the remote agent was confirmed. The value is kept across a change of role, so for an agent
+     * which has changed role it can be a pair nominated in its previous role.
+     * <p>
+     * Once this is set it does not change, and the controlling agent does not nominate another pair for this
+     * component, even if the connectivity check for the nominated pair fails.
+     * <p>
+     * This is not necessarily the pair returned by {@link #getSelectedPair()}, nor the same object when the two are
+     * equal. For the controlling agent the selected pair is the valid pair built from the response to the nominating
+     * check. That is the nominated pair itself only if the nominated pair is in the check list and the mapped address
+     * of the response is the address of its local candidate; otherwise it is another instance (which is the case for
+     * any pair with a server or peer reflexive local candidate). After a change of role the selected pair can also be
+     * a pair which the remote agent nominated.
+     *
+     * @return the first pair of this component which was nominated, or {@code null}.
+     */
+    public CandidatePair getNominatedPair()
+    {
+        return nominatedPair.get();
+    }
+
+    /**
+     * Records {@code pair}, a pair of this component which has been nominated, as the nominated pair of this
+     * component, unless one has been recorded already. Called by {@link CandidatePair#nominate()}.
+     *
+     * @param pair the pair which has been nominated.
+     */
+    void pairNominated(CandidatePair pair)
+    {
+        nominatedPair.compareAndSet(null, pair);
     }
 
     /**
