@@ -415,8 +415,11 @@ public class TcpHarvester
 
         List<LocalCandidate> candidates = createLocalCandidates(component);
 
-        for (LocalCandidate candidate : candidates)
-            component.addLocalCandidate(candidate);
+        // Report only the candidates which the component accepted. The others
+        // are redundant: they are not candidates of the component, and have
+        // not been given a priority.
+        candidates.removeIf(
+            candidate -> !component.addLocalCandidate(candidate));
 
         synchronized (components)
         {
