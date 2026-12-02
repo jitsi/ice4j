@@ -60,6 +60,33 @@ public abstract class Candidate<T extends Candidate<?>>
     public static final int MIN_LOCAL_PREFERENCE = 0;
 
     /**
+     * The number of bits of a local preference which hold its "other
+     * preference", i.e. the preference among candidates which have the same
+     * direction preference. The remaining (upper) bits hold the direction
+     * preference. See {@link #getLocalPreference()}.
+     */
+    private static final int OTHER_PREFERENCE_BITS = 13;
+
+    /**
+     * The maximum value for the "other preference" part of a candidate's local
+     * preference.
+     */
+    private static final int MAX_OTHER_PREFERENCE
+        = (1 << OTHER_PREFERENCE_BITS) - 1;
+
+    /**
+     * The number of kinds of addresses which {@link #getAddressPreference()}
+     * distinguishes.
+     */
+    private static final int ADDRESS_PREFERENCE_COUNT = 3;
+
+    /**
+     * The value of {@link #localPreference} for a candidate which has not been
+     * assigned a local preference yet.
+     */
+    private static final int NO_LOCAL_PREFERENCE = -1;
+
+    /**
      * The transport address represented by this candidate.
      */
     private final TransportAddress transportAddress;
@@ -149,6 +176,14 @@ public abstract class Candidate<T extends Candidate<?>>
      * The <tt>CandidateTcpType</tt> for this <tt>Candidate</tt>.
      */
     private CandidateTcpType tcpType = null;
+
+    /**
+     * The local preference of this candidate, or {@link #NO_LOCAL_PREFERENCE}
+     * if it has not been assigned one yet. It is assigned when the candidate
+     * is added to its component (see {@link #assignLocalPreference()}) and
+     * then kept, so that the priority of the candidate does not change.
+     */
+    private volatile int localPreference = NO_LOCAL_PREFERENCE;
 
     /**
      * Creates a candidate for the specified transport address and properties.
@@ -520,55 +555,175 @@ public abstract class Candidate<T extends Candidate<?>>
     }
 
     /**
-     * Calculates and returns the local preference for this <tt>Candidate</tt>
+     * Returns the local preference of this <tt>Candidate</tt>, the part of its
+     * priority which distinguishes it from the other candidates of its
+     * component which have the same type.
      * <p>
-     * The local preference MUST be an integer from <tt>0</tt> to <tt>65535</tt>
-     * inclusive. It represents a preference for the particular IP address from
-     * which the candidate was obtained, in cases where an agent is multihomed.
-     * <tt>65535</tt> represents the highest preference, and a zero, the lowest.
-     * When there is only a single IP address, this value SHOULD be set to
-     * <tt>65535</tt>. More generally, if there are multiple candidates for a
-     * particular component for a particular media stream which have the same
-     * type, the local preference MUST be unique for each one. In this
-     * specification, this only happens for multihomed hosts.  If a host is
-     * multihomed because it is dual stacked, the local preference SHOULD be
-     * set equal to the precedence value for IP addresses described in RFC 3484.
-     * </p>
+     * The local preference is assigned when the candidate is added to its
+     * component (see {@link #assignLocalPreference()}) and does not change
+     * afterwards, so the virtual flag and the TCP type of the candidate have
+     * to be set by then. Candidates are added one by one, and a candidate may
+     * already have been sent to the remote agent when the next one is added,
+     * so the local preference of a candidate cannot depend on the candidates
+     * which are found after it. For a candidate which has not been added to
+     * its component, this returns the local preference which it would be
+     * assigned if it were added now.
+     * <p>
+     * The local preference is an integer from <tt>0</tt> to <tt>65535</tt>
+     * inclusive, and <tt>65535</tt> is the highest preference. If there are
+     * multiple candidates for a particular component which have the same type,
+     * the local preference MUST be unique for each one (RFC 8445, section
+     * 5.1.2.1). It is composed as in RFC 6544, section 4.2:
+     * <pre>
+     * local preference = (2^13) * direction-pref + other-pref
+     * </pre>
+     * The direction preference (see {@link #getDirectionPreference()}) is
+     * <tt>7</tt> for UDP candidates, less for TCP candidates depending on
+     * their TCP type, and <tt>0</tt> for candidates of virtual interfaces.
+     * <p>
+     * The other preference is the highest value which no other local candidate
+     * of the component with the same type and direction preference has, out of
+     * the values for the kind of address of the candidate: <tt>8191</tt>,
+     * <tt>8188</tt>, <tt>8185</tt>, ... for IPv6 addresses, one less for IPv6
+     * link local addresses, and two less for IPv4 addresses. So the first
+     * address of each kind is preferred to the second address of any kind:
+     * the candidates of the address families are intermingled, starting with
+     * IPv6, as RFC 8421 recommends.
+     * <p>
+     * Two consequences of this:
+     * <ul>
+     * <li>RFC 8445 suggests <tt>65535</tt> for the only address of a host.
+     * A candidate cannot tell whether another address will be found after
+     * it, so only an IPv6 address gets that value: a single IPv4 address gets
+     * <tt>65533</tt>.</li>
+     * <li>Candidates of different types are numbered separately, because their
+     * type preferences already make their priorities differ. A host candidate
+     * and a relayed candidate can therefore have the same local preference,
+     * and the checks sent from them the same <tt>PRIORITY</tt> attribute.</li>
+     * </ul>
+     *
      * @return the local preference for this <tt>Candidate</tt>.
      */
-    private int getLocalPreference()
+    int getLocalPreference()
     {
-        //The ICE spec says: When there is only a single IP address, this value
-        //SHOULD be set to.
-        if (getParentComponent().countLocalHostCandidates() < 2)
-            return MAX_LOCAL_PREFERENCE;
+        int localPreference = this.localPreference;
 
-        //The ICE spec also says: Furthermore, if an agent is multi-homed and
-        //has multiple IP addresses, the local preference for host candidates
-        //from a VPN interface SHOULD have a priority of 0.
+        return (localPreference == NO_LOCAL_PREFERENCE)
+            ? chooseLocalPreference()
+            : localPreference;
+    }
+
+    /**
+     * Assigns this <tt>Candidate</tt> its local preference, unless it has been
+     * assigned one already. {@link Component#addLocalCandidate(LocalCandidate)}
+     * calls this just before it adds the candidate, while it holds the lock on
+     * the local candidates of the component, which is what keeps two
+     * candidates from being assigned the same local preference.
+     */
+    void assignLocalPreference()
+    {
+        if (localPreference == NO_LOCAL_PREFERENCE)
+            localPreference = chooseLocalPreference();
+    }
+
+    /**
+     * Determines whether this <tt>Candidate</tt> has been assigned the
+     * specified local preference.
+     *
+     * @param localPreference the local preference to check for.
+     * @return <tt>true</tt> if this <tt>Candidate</tt> has been assigned
+     * <tt>localPreference</tt>, <tt>false</tt> if it has been assigned another
+     * local preference or none yet.
+     */
+    boolean hasLocalPreference(int localPreference)
+    {
+        return this.localPreference == localPreference;
+    }
+
+    /**
+     * Chooses the local preference for this <tt>Candidate</tt>: the highest
+     * one for its direction preference and kind of address which no other
+     * local candidate of its component with the same type has been assigned.
+     * See {@link #getLocalPreference()}.
+     *
+     * @return the local preference to assign to this <tt>Candidate</tt>.
+     */
+    int chooseLocalPreference()
+    {
+        Component component = getParentComponent();
+        int directionPreference
+            = getDirectionPreference() << OTHER_PREFERENCE_BITS;
+
+        for (int otherPreference
+                    = MAX_OTHER_PREFERENCE - getAddressPreference();
+                otherPreference >= 0;
+                otherPreference -= ADDRESS_PREFERENCE_COUNT)
+        {
+            int localPreference = directionPreference + otherPreference;
+
+            if (!component.isLocalPreferenceInUse(this, localPreference))
+                return localPreference;
+        }
+
+        //The component has thousands of candidates like this one, and every
+        //preference for its kind of address is taken. Give it the lowest
+        //preference of its direction, which another candidate may have.
+        return directionPreference;
+    }
+
+    /**
+     * Returns the direction preference of this <tt>Candidate</tt>, the upper
+     * three bits of its local preference. RFC 6544 (section 4.2) defines it
+     * for TCP candidates, depending on their TCP type. Candidates of other
+     * transports (UDP) get a higher value than any TCP candidate, so that of
+     * two candidates with the same type the UDP one is preferred. Candidates
+     * of virtual interfaces get the lowest value, whatever their transport, so
+     * that they are the least preferred candidates of their type.
+     *
+     * @return the direction preference of this <tt>Candidate</tt>, from
+     * <tt>0</tt> to <tt>7</tt>.
+     */
+    private int getDirectionPreference()
+    {
         if (isVirtual())
-            return MIN_LOCAL_PREFERENCE;
+            return 0;
 
+        Transport transport = getTransport();
+
+        if (transport != Transport.TCP && transport != Transport.SSLTCP)
+            return 7;
+
+        //RFC 6544: for host and relayed candidates 6 for active, 4 for passive
+        //and 2 for simultaneous-open, and for server reflexive candidates 6
+        //for simultaneous-open, 4 for active and 2 for passive.
+        boolean serverReflexive
+            = getType() == CandidateType.SERVER_REFLEXIVE_CANDIDATE;
+        CandidateTcpType tcpType = getTcpType();
+
+        if (tcpType == CandidateTcpType.ACTIVE)
+            return serverReflexive ? 4 : 6;
+        else if (tcpType == CandidateTcpType.SO)
+            return serverReflexive ? 6 : 2;
+        else //passive, or no TCP type (which is treated as passive)
+            return serverReflexive ? 2 : 4;
+    }
+
+    /**
+     * Returns the position of the kind of address of this <tt>Candidate</tt>
+     * in the order of preference of the kinds of addresses: IPv6 addresses
+     * are preferred to IPv6 link local addresses, and those to IPv4 addresses.
+     *
+     * @return <tt>0</tt> for the most preferred kind of address, up to
+     * <tt>{@link #ADDRESS_PREFERENCE_COUNT} - 1</tt> for the least preferred.
+     */
+    private int getAddressPreference()
+    {
         InetAddress addr = getTransportAddress().getAddress();
 
-        //the following tries to reuse precedence from RFC 3484 but that's a
-        //bit tricky since it is not meant to be used exactly the way that
-        //Johnnie seems to think.
-
-        //prefer IPv6 to IPv4
         if (addr instanceof Inet6Address)
-        {
-            //prefer link local addresses to global ones
-            if (addr.isLinkLocalAddress())
-                return 30;
-            else
-                return 40;
-        }
+            return addr.isLinkLocalAddress() ? 1 : 0;
         else
-        {
-            //IPv4
-            return 10;
-        }
+            return 2;
     }
 
     /**

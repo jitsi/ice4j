@@ -65,6 +65,22 @@ public class PeerReflexiveCandidate
     }
 
     /**
+     * Returns the local preference of the base of this candidate. That makes
+     * the priority of this candidate the one which was sent in the
+     * <tt>PRIORITY</tt> attribute of the connectivity check which discovered
+     * it (RFC 8445, section 7.2.5.3.1), since that one is computed from the
+     * base as well. Peer reflexive candidates with the same base therefore
+     * have the same local preference, and the same priority.
+     *
+     * @return the local preference of the base of this candidate.
+     */
+    @Override
+    int chooseLocalPreference()
+    {
+        return getBase().getLocalPreference();
+    }
+
+    /**
      * {@inheritDoc}
      */
     @Override
