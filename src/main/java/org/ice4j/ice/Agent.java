@@ -1880,9 +1880,8 @@ public class Agent
      * {@link Component#getNominatedPair()}): the controlling agent nominates
      * only one pair per component (RFC 8445, section 8.1.1). The nominated
      * pair is never reset, so this agent does not nominate another pair when
-     * the connectivity check for the nominated pair fails either. (RFC 8445,
-     * section 7.2.5.3.4, has the check list fail in that case, which this
-     * agent does not do.)
+     * the connectivity check for the nominated pair fails either: the check
+     * list of the stream fails then (RFC 8445, section 7.2.5.3.4).
      * <p>
      * Applications only need to use this method if they disable this
      * <tt>Agent</tt>'s internal nomination and implement their own nominator
