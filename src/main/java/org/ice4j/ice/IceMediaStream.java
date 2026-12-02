@@ -690,6 +690,21 @@ public class IceMediaStream
     }
 
     /**
+     * Removes <tt>pair</tt>, or the pair equal to it (i.e. the one with the
+     * same candidates), from the <tt>valid list</tt> that this stream is
+     * maintaining.
+     *
+     * @param pair the {@link CandidatePair} to remove from our valid list.
+     */
+    protected void removeFromValidList(CandidatePair pair)
+    {
+        synchronized (validList)
+        {
+            validList.remove(pair);
+        }
+    }
+
+    /**
      * Returns the number of pairs in this stream's valid list. For tests.
      *
      * @return the number of pairs in this stream's valid list.
