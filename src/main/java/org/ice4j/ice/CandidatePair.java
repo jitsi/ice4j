@@ -18,6 +18,7 @@
 package org.ice4j.ice;
 
 import java.net.*;
+import java.time.*;
 import java.util.*;
 
 import org.ice4j.socket.*;
@@ -120,6 +121,12 @@ public class CandidatePair
      * The time in milliseconds of the latest consent freshness confirmation.
      */
     private long consentFreshness = CONSENT_FRESHNESS_UNKNOWN;
+
+    /**
+     * The time, as a value of {@link System#nanoTime()}, at which the agent last sent a connectivity check on this
+     * pair, or {@code null} if it has not sent one.
+     */
+    private volatile Long lastCheckSentNanoTime = null;
 
     /**
      * Creates a <tt>CandidatePair</tt> instance mapping <tt>localCandidate</tt>
@@ -708,6 +715,25 @@ public class CandidatePair
     public long getConsentFreshness()
     {
         return consentFreshness;
+    }
+
+    /**
+     * Records that the agent has sent a connectivity check on this pair now.
+     */
+    void setCheckSent()
+    {
+        lastCheckSentNanoTime = System.nanoTime();
+    }
+
+    /**
+     * Returns the time since the agent last sent a connectivity check on this pair, or {@code null} if it has not
+     * sent one.
+     */
+    Duration getTimeSinceLastCheckSent()
+    {
+        Long lastCheckSentNanoTime = this.lastCheckSentNanoTime;
+
+        return lastCheckSentNanoTime == null ? null : Duration.ofNanos(System.nanoTime() - lastCheckSentNanoTime);
     }
 
     /**
