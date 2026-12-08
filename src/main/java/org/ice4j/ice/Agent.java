@@ -2042,22 +2042,6 @@ public class Agent
             return;
         }
 
-        // The connectivity checks have given consent for the selected pairs (RFC 7675, Section 5). Record it for a
-        // pair which the agent selected after the response to its check, because the response did not record it.
-        for (IceMediaStream stream : getStreams())
-        {
-            for (Component component : stream.getComponents())
-            {
-                CandidatePair selectedPair = component.getSelectedPair();
-
-                if (selectedPair != null
-                    && selectedPair.getConsentFreshness() == CandidatePair.CONSENT_FRESHNESS_UNKNOWN)
-                {
-                    selectedPair.setConsentFreshness();
-                }
-            }
-        }
-
         // keep ICE running (answer STUN Binding requests, send STUN Binding
         // indications or requests)
         scheduleStunKeepAlive();

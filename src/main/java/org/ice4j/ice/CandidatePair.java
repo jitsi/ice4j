@@ -123,6 +123,12 @@ public class CandidatePair
     private long consentFreshness = CONSENT_FRESHNESS_UNKNOWN;
 
     /**
+     * The time in milliseconds at which a connectivity check on this pair last succeeded, or
+     * {@link #CONSENT_FRESHNESS_UNKNOWN} if none has succeeded.
+     */
+    private volatile long lastSucceededTime = CONSENT_FRESHNESS_UNKNOWN;
+
+    /**
      * The time, as a value of {@link System#nanoTime()}, at which the agent last sent a connectivity check on this
      * pair, or {@code null} if it has not sent one.
      */
@@ -261,6 +267,7 @@ public class CandidatePair
      */
     public void setStateSucceeded()
     {
+        lastSucceededTime = System.currentTimeMillis();
         setState(CandidatePairState.SUCCEEDED, null);
     }
 
@@ -734,6 +741,23 @@ public class CandidatePair
         Long lastCheckSentNanoTime = this.lastCheckSentNanoTime;
 
         return lastCheckSentNanoTime == null ? null : Duration.ofNanos(System.nanoTime() - lastCheckSentNanoTime);
+    }
+
+    /**
+     * Records the consent which the connectivity checks have given for this pair (RFC 7675, Section 5), if this pair
+     * has no consent time yet. The consent time is the time at which the last check on this pair succeeded. It is
+     * the current time if no check on this pair itself has succeeded, which is the case for a valid pair which
+     * differs from the pair which was checked.
+     */
+    void setInitialConsentFreshness()
+    {
+        if (consentFreshness == CONSENT_FRESHNESS_UNKNOWN)
+        {
+            long lastSucceededTime = this.lastSucceededTime;
+
+            setConsentFreshness(
+                lastSucceededTime == CONSENT_FRESHNESS_UNKNOWN ? System.currentTimeMillis() : lastSucceededTime);
+        }
     }
 
     /**

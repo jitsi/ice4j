@@ -48,8 +48,6 @@ class FirstKeepAliveTest : ConfigTest() {
                     fixture.complete()
 
                     should("send the first keep-alive one interval after it has completed") {
-                        fixture.pair.consentFreshness shouldNotBe CandidatePair.CONSENT_FRESHNESS_UNKNOWN
-
                         val first = fixture.receive(Message.BINDING_INDICATION)
                         millisBetween(fixture.completed, first) shouldBeGreaterThanOrEqual 800
                         millisBetween(fixture.completed, first) shouldBeLessThan 1800
@@ -71,8 +69,6 @@ class FirstKeepAliveTest : ConfigTest() {
                     fixture.complete()
 
                     should("send the first keep-alive one interval after the check") {
-                        fixture.pair.consentFreshness shouldNotBe CandidatePair.CONSENT_FRESHNESS_UNKNOWN
-
                         val first = fixture.receive(Message.BINDING_INDICATION)
                         millisBetween(checkSent, first) shouldBeGreaterThanOrEqual 800
                         // Less than the shortest interval after the agent has completed.
@@ -95,7 +91,8 @@ class FirstKeepAliveTest : ConfigTest() {
 
                     should("send the first keep-alive immediately") {
                         val first = fixture.receive(Message.BINDING_INDICATION)
-                        millisBetween(fixture.completed, first) shouldBeLessThan 500
+                        // Less than the shortest interval after the agent has completed.
+                        millisBetween(fixture.completed, first) shouldBeLessThan 800
 
                         fixture.shouldSendTheNextKeepAliveOneIntervalAfter(first)
                     }
@@ -121,8 +118,13 @@ class FirstKeepAliveTest : ConfigTest() {
                         millisBetween(fixture.completed, first) shouldBeGreaterThanOrEqual 800
                         millisBetween(fixture.completed, first) shouldBeLessThan 1800
 
-                        // The agent records the consent check as a check on the pair. The remote socket sends no
-                        // response, so the next datagrams are retransmissions, and the test does not measure them.
+                        // The agent records the consent check as a check on the pair. It does so after it has sent
+                        // the request, so the request can arrive here first. The remote socket sends no response,
+                        // so the next datagrams are retransmissions, and the test does not measure them.
+                        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+                        while (fixture.pair.timeSinceLastCheckSent == null && System.nanoTime() < deadline) {
+                            Thread.sleep(10)
+                        }
                         fixture.pair.timeSinceLastCheckSent shouldNotBe null
                     }
                 } finally {
@@ -175,8 +177,14 @@ class FirstKeepAliveTest : ConfigTest() {
         /** Selects the pair and completes the check list, as the checks do, so that the agent completes. */
         fun complete() {
             pair.setStateSucceeded()
+            val succeeded = System.currentTimeMillis()
             stream.addToValidList(pair)
+            // The agent can select the pair some time after the check has succeeded.
+            Thread.sleep(50)
             component.setSelectedPair(pair)
+            // The consent time is the time of the success, and not the time of the selection.
+            (succeeded - pair.consentFreshness) shouldBeLessThan 40
+            (succeeded - pair.consentFreshness) shouldBeGreaterThanOrEqual 0
             stream.checkList.state = CheckListState.COMPLETED
 
             completed = System.nanoTime()
