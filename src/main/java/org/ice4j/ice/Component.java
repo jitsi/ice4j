@@ -1106,6 +1106,13 @@ public class Component
                 removeKeepAlivePair(evict, "to make room for the selected pair.");
             }
         }
+
+        // The connectivity checks have given consent for the selected pair. The response to a check records the
+        // consent only for a pair which is already selected, so record it here for a pair which succeeded earlier.
+        if (pair != null)
+        {
+            pair.setInitialConsentFreshness();
+        }
     }
 
     /**

@@ -2734,38 +2734,84 @@ public class Agent
     {
         private final long consentFreshnessInterval = config.getConsentFreshnessInterval().toMillis();
 
-        private int keepAliveSent = 0;
+        /**
+         * Whether this runner has sent keep-alives.
+         */
+        private volatile boolean keepAliveSent = false;
 
         StunKeepAliveRunner()
         {
             super(agentTasksScheduler, agentTasksExecutor);
         }
 
+        /**
+         * Returns the delay until the next keep-alives, or a negative value if this runner must not run.
+         * <p>
+         * The delay is one interval (randomized, if the configuration says so). For the first keep-alives, the
+         * interval starts when the agent last sent a connectivity check on a selected pair, and not when the agent
+         * entered the COMPLETED state. A keep-alive at the time when the agent selects a pair would come directly
+         * after the checks on that pair, and the pair would then have two checks with almost no time between them.
+         */
         @Override
         protected Duration getDelayUntilNextRun()
         {
-            if (shouldRunStunKeepAlive())
+            if (!shouldRunStunKeepAlive())
             {
-                if (keepAliveSent == 0)
+                return Duration.ofMillis(-1);
+            }
+
+            double r = 1;
+            if (config.getRandomizeConsentFreshnessInterval())
+            {
+                r = 0.8d + ThreadLocalRandom.current().nextDouble() * 0.4;
+            }
+            Duration delay = Duration.ofMillis((long) (consentFreshnessInterval * r));
+
+            if (!keepAliveSent)
+            {
+                delay = delay.minus(getTimeSinceLastCheckOnSelectedPairs());
+                if (delay.isNegative())
                 {
-                    return Duration.ZERO;
-                }
-                else
-                {
-                    double r = 1;
-                    if (config.getRandomizeConsentFreshnessInterval())
-                    {
-                        r = 0.8d + ThreadLocalRandom.current().nextDouble() * 0.4;
-                    }
-                    return Duration.ofMillis((long) (consentFreshnessInterval * r));
+                    // A negative delay stops the runner.
+                    delay = Duration.ZERO;
                 }
             }
-            return Duration.ofMillis(-1);
+            return delay;
+        }
+
+        /**
+         * Returns the time since the agent last sent a connectivity check on a selected pair. If the agent has more
+         * than one selected pair, this is the longest of these times, so that no selected pair waits for more than
+         * one interval. It is zero if the agent has sent no check on a selected pair.
+         */
+        private Duration getTimeSinceLastCheckOnSelectedPairs()
+        {
+            Duration longest = Duration.ZERO;
+
+            for (IceMediaStream stream : getStreams())
+            {
+                for (Component component : stream.getComponents())
+                {
+                    CandidatePair selectedPair = component.getSelectedPair();
+                    Duration time = selectedPair == null ? null : selectedPair.getTimeSinceLastCheckSent();
+
+                    if (time != null && time.compareTo(longest) > 0)
+                    {
+                        longest = time;
+                    }
+                }
+            }
+            return longest;
         }
 
         @Override
         protected void run()
         {
+            if (!shouldRunStunKeepAlive())
+            {
+                // The agent was freed after this run was scheduled.
+                return;
+            }
             try
             {
                 sendKeepAlive();
@@ -2778,7 +2824,7 @@ public class Agent
 
         private void sendKeepAlive()
         {
-            ++keepAliveSent;
+            keepAliveSent = true;
 
             for (IceMediaStream stream : getStreams())
             {

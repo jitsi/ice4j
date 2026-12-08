@@ -346,6 +346,7 @@ class ConnectivityCheckClient
                         originalWaitInterval,
                         maxWaitInterval,
                         maxRetransmissions);
+            candidatePair.setCheckSent();
             if (logger.isTraceEnabled())
             {
                 logger.trace("checking pair " + candidatePair.toRedactedString() + " tid " + tran);
