@@ -309,6 +309,7 @@ public class SelectedPairCheckListRaceTest
             fail("The check from the remote agent did not run between the two steps.", listenerFailure.get());
         }
         assertTrue(interleaved.get(), "The two threads must have run in the order which this test is about.");
+        assertTheChecksHaveCompleted();
     }
 
     /**
@@ -337,7 +338,19 @@ public class SelectedPairCheckListRaceTest
                 assertTrue(
                     receiveCheck(),
                     "The agent must accept a check on its selected pair after the checks have ended.");
+                // The pair can stay Waiting after the checks have ended. It must not change the result of the checks.
+                assertTheChecksHaveCompleted();
             });
+    }
+
+    /**
+     * The check list is completed and the agent has a connection, although the selected pair is not Succeeded and
+     * the check list has a pair with a check to do.
+     */
+    private void assertTheChecksHaveCompleted()
+    {
+        assertEquals(CheckListState.COMPLETED, stream.getCheckList().getState());
+        assertTrue(agent.getState().isEstablished(), "The state of the agent is " + agent.getState());
     }
 
     /**
