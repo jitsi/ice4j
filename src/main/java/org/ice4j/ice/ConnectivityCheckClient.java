@@ -407,7 +407,7 @@ class ConnectivityCheckClient
         {
             logger.info("Received a non-symmetric response for pair: "
                                 + checkedPair.toRedactedShortString() + ". Failing.");
-            checkedPair.setStateFailed();
+            checkFailed(checkedPair, isNominating(ev.getRequest()));
         }
         else
         {
@@ -544,7 +544,7 @@ class ConnectivityCheckClient
                     + "XOR_MAPPED_ADDRESS attribute.");
             logger.info("Pair failed (no XOR-MAPPED-ADDRESS): "
                     + checkedPair.toRedactedShortString() + ".");
-            checkedPair.setStateFailed();
+            checkFailed(checkedPair, isNominating(request));
             return; //malformed error response
         }
 
@@ -895,7 +895,7 @@ class ConnectivityCheckClient
                     "Error response for pair: " + pair.toRedactedShortString() +
                     ", failing.  Code = " + code +
                     "(class=" + cl + "; number=" + co + "): " + trimmedReason);
-            pair.setStateFailed();
+            checkFailed(pair, isNominating(originalRequest));
         }
     }
 
@@ -922,8 +922,79 @@ class ConnectivityCheckClient
         {
             logger.info("timeout for pair: " + pair.toRedactedShortString() + ", failing.");
         }
-        pair.setStateFailed();
+        checkFailed(
+            pair,
+            ev.getMessage() instanceof Request
+                && isNominating((Request) ev.getMessage()));
         updateCheckListAndTimerStates(pair);
+    }
+
+    /**
+     * Determines whether a connectivity check which we sent nominates its
+     * pair, i.e. whether we are the controlling agent and the request has the
+     * <tt>USE-CANDIDATE</tt> attribute.
+     *
+     * @param request the Binding request of the check.
+     * @return <tt>true</tt> if <tt>request</tt> nominates the pair that it
+     * checks.
+     */
+    private boolean isNominating(Request request)
+    {
+        return parentAgent.isControlling()
+            && request.containsAttribute(Attribute.USE_CANDIDATE);
+    }
+
+    /**
+     * Sets the state of <tt>pair</tt> to {@link CandidatePairState#FAILED}
+     * after a connectivity check for it has failed. If the check was the one
+     * which nominates the pair, and no pair has been selected for its
+     * component yet, the nomination has failed: we nominate only one pair for
+     * a component, so the pair is removed from the valid list and the check
+     * list fails (RFC 8445, section 7.2.5.3.4).
+     *
+     * @param pair the {@link CandidatePair} whose check has failed.
+     * @param nominating whether the check nominates the pair, see
+     * {@link #isNominating(Request)}.
+     */
+    private void checkFailed(CandidatePair pair, boolean nominating)
+    {
+        pair.setStateFailed();
+
+        if (nominating)
+            nominationFailed(pair);
+    }
+
+    /**
+     * Handles the failure of the connectivity check which nominates
+     * <tt>pair</tt>, whose state is already
+     * {@link CandidatePairState#FAILED}. If no pair has been selected for its
+     * component yet, the pair is removed from the valid list and the check
+     * list fails.
+     *
+     * @param pair the {@link CandidatePair} whose nomination has failed.
+     */
+    private void nominationFailed(CandidatePair pair)
+    {
+        Component component = pair.getParentComponent();
+        IceMediaStream stream = component.getParentStream();
+        CheckList checkList = stream.getCheckList();
+
+        //Once a pair has been selected, a check with USE-CANDIDATE is a
+        //repeated one, and its failure is not the failure of the nomination.
+        if (component.getSelectedPair() != null
+                || checkList.getState() != CheckListState.RUNNING)
+        {
+            return;
+        }
+
+        logger.info(
+                "The nomination of pair " + pair.toRedactedShortString()
+                    + " failed. CheckList for stream " + stream.getName()
+                    + " FAILED");
+
+        stream.removeFromValidList(pair);
+        checkList.setState(CheckListState.FAILED);
+        parentAgent.checkListStatesUpdated();
     }
 
     /**
@@ -991,25 +1062,35 @@ class ConnectivityCheckClient
                  * synchronization root is the one of the
                  * CandidatePair#setState method.
                  */
+                boolean sent;
+
                 synchronized (pairToCheck)
                 {
                     TransactionID transactionID
                         = startCheckForPair(pairToCheck);
 
-                    if (transactionID == null)
+                    sent = transactionID != null;
+                    if (sent)
+                    {
+                        pairToCheck.setStateInProgress(transactionID);
+                    }
+                    else
                     {
                         logger.info(
                             "Pair failed: "
                                 + pairToCheck.toRedactedShortString());
                         pairToCheck.setStateFailed();
                     }
-                    else
-                    {
-                        pairToCheck.setStateInProgress(transactionID);
-                    }
                 }
-                if (pairToCheck.getState() == CandidatePairState.FAILED)
+                if (!sent)
                 {
+                    //the check could not be sent. If it was the one which
+                    //nominates the pair, the nomination has failed.
+                    if (parentAgent.isControlling()
+                            && pairToCheck.isNominated())
+                    {
+                        nominationFailed(pairToCheck);
+                    }
                     updateCheckListAndTimerStates(pairToCheck);
                 }
             }
