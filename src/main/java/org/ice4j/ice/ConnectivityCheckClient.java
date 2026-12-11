@@ -959,9 +959,21 @@ class ConnectivityCheckClient
     {
         pair.setStateFailed();
 
-        if (!nominating)
-            return;
+        if (nominating)
+            nominationFailed(pair);
+    }
 
+    /**
+     * Handles the failure of the connectivity check which nominates
+     * <tt>pair</tt>, whose state is already
+     * {@link CandidatePairState#FAILED}. If no pair has been selected for its
+     * component yet, the pair is removed from the valid list and the check
+     * list fails.
+     *
+     * @param pair the {@link CandidatePair} whose nomination has failed.
+     */
+    private void nominationFailed(CandidatePair pair)
+    {
         Component component = pair.getParentComponent();
         IceMediaStream stream = component.getParentStream();
         CheckList checkList = stream.getCheckList();
@@ -1049,31 +1061,35 @@ class ConnectivityCheckClient
                  * synchronization root is the one of the
                  * CandidatePair#setState method.
                  */
+                boolean sent;
+
                 synchronized (pairToCheck)
                 {
                     TransactionID transactionID
                         = startCheckForPair(pairToCheck);
 
-                    if (transactionID == null)
+                    sent = transactionID != null;
+                    if (sent)
+                    {
+                        pairToCheck.setStateInProgress(transactionID);
+                    }
+                    else
                     {
                         logger.info(
                             "Pair failed: "
                                 + pairToCheck.toRedactedShortString());
                         pairToCheck.setStateFailed();
                     }
-                    else
-                    {
-                        pairToCheck.setStateInProgress(transactionID);
-                    }
                 }
-                if (pairToCheck.getState() == CandidatePairState.FAILED)
+                if (!sent)
                 {
                     //the check could not be sent. If it was the one which
                     //nominates the pair, the nomination has failed.
-                    checkFailed(
-                        pairToCheck,
-                        parentAgent.isControlling()
-                            && pairToCheck.isNominated());
+                    if (parentAgent.isControlling()
+                            && pairToCheck.isNominated())
+                    {
+                        nominationFailed(pairToCheck);
+                    }
                     updateCheckListAndTimerStates(pairToCheck);
                 }
             }
