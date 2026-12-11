@@ -88,8 +88,9 @@ public class CandidatePair
     private boolean useCandidateSent = false;
 
     /**
-     * Indicates whether this <tt>CandidatePair</tt> is on any of this agent's
-     * valid pair lists.
+     * Indicates whether this <tt>CandidatePair</tt> has been validated by a
+     * connectivity check. The valid list of its stream then contains this pair
+     * or an equal one.
      */
     private boolean isValid = false;
 
@@ -383,10 +384,11 @@ public class CandidatePair
      * <p>
      * <i>pair priority = 2^32*MIN(G,D) + 2*MAX(G,D) + (G&gt;D?1:0)</i>
      * <p>
-     * This formula ensures a unique priority for each pair. Once the priority
-     * is assigned, the agent sorts the candidate pairs in decreasing order of
-     * priority. If two pairs have identical priority, the ordering amongst
-     * them is arbitrary.
+     * Pair priorities are not unique: pairs whose candidates have the same
+     * priorities have the same pair priority. Once the priority is assigned,
+     * the agent sorts the candidate pairs in decreasing order of priority. If
+     * two pairs have identical priority, the ordering amongst them is
+     * arbitrary.
      */
     protected void computePriority()
     {
@@ -662,11 +664,14 @@ public class CandidatePair
     /**
      * Sets this pair's nominated flag to <tt>true</tt>. If a valid candidate
      * pair has its nominated flag set, it means that it may be selected by ICE
-     * for sending and receiving media.
+     * for sending and receiving media. Also records this pair as the nominated
+     * pair of its component, if it is the first one to be nominated (see
+     * {@link Component#getNominatedPair()}).
      */
     public void nominate()
     {
         this.isNominated = true;
+        getParentComponent().pairNominated(this);
         getParentComponent().getParentStream().firePairPropertyChange(
                 this,
                 IceMediaStream.PROPERTY_PAIR_NOMINATED,

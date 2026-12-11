@@ -88,12 +88,16 @@ public class IceMediaStream
     private final Map<Integer, Component> components = new LinkedHashMap<>();
 
     /**
-     * An ordered set of candidate pairs for a media stream that have been
-     * validated by a successful STUN transaction. This list is empty at the
-     * start of ICE processing, and fills as checks are performed, resulting in
-     * valid candidate pairs.
+     * The candidate pairs for a media stream that have been validated by a
+     * successful STUN transaction, in the order in which they were validated.
+     * This list is empty at the start of ICE processing, and fills as checks
+     * are performed, resulting in valid candidate pairs.
+     * <p>
+     * Pairs are identified in the list by their candidates (see
+     * {@link CandidatePair#equals(Object)}) and not by their priority, which
+     * is not unique and changes when the role of the agent does.
      */
-    private final TreeSet<CandidatePair> validList = new TreeSet<>();
+    private final List<CandidatePair> validList = new ArrayList<>();
 
     /**
      * The id that was last assigned to a component. The next id that we give
@@ -667,8 +671,10 @@ public class IceMediaStream
     }
 
     /**
-     * Adds <tt>pair</tt> to the <tt>valid list</tt> that this stream is
-     * maintaining.
+     * Marks <tt>pair</tt> as valid, and adds it to the <tt>valid list</tt>
+     * that this stream is maintaining unless the list already contains it or
+     * an equal pair (i.e. one with the same candidates). Fires
+     * {@link #PROPERTY_PAIR_VALIDATED} for <tt>pair</tt> in either case.
      *
      * @param pair the {@link CandidatePair} to add to our valid list.
      */
@@ -681,6 +687,19 @@ public class IceMediaStream
         }
 
         pair.validate();
+    }
+
+    /**
+     * Returns the number of pairs in this stream's valid list. For tests.
+     *
+     * @return the number of pairs in this stream's valid list.
+     */
+    int getValidPairCount()
+    {
+        synchronized (validList)
+        {
+            return validList.size();
+        }
     }
 
     /**
@@ -701,34 +720,6 @@ public class IceMediaStream
             {
                 if (pair.getFoundation().equals(foundation))
                     return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * Returns <tt>true</tt> if this stream's <tt>validList</tt> contains a
-     * pair that is nominated for the specified <tt>Component</tt> and
-     * <tt>false</tt> otherwise.
-     *
-     * @param component the <tt>Component</tt> we'd like to search our
-     * validList for.
-     *
-     * @return <tt>true</tt> if this stream's <tt>validList</tt> contains a
-     * pair that is nominated for the specified <tt>Component</tt> and
-     * <tt>false</tt> otherwise.
-     */
-    protected boolean validListContainsNomineeForComponent(Component component)
-    {
-        synchronized (validList)
-        {
-            for (CandidatePair pair : validList)
-            {
-                if (pair.isNominated()
-                        && pair.getParentComponent() == component)
-                {
-                    return true;
-                }
             }
         }
         return false;
@@ -802,26 +793,34 @@ public class IceMediaStream
     }
 
     /**
-     * Returns the first {@link CandidatePair} stored in this stream's valid
-     * list, that belongs to the specified <tt>component</tt>.
+     * Returns the {@link CandidatePair} with the highest priority among those
+     * stored in this stream's valid list that belong to the specified
+     * <tt>component</tt>. If several of them have that priority, returns the
+     * one which was validated first.
      *
      * @param component the {@link Component} we'd like to obtain a valid
      * pair for.
      *
-     * @return a valid {@link CandidatePair} for the specified
-     * <tt>component</tt> if at least one exists, and <tt>null</tt> otherwise.
+     * @return the highest-priority valid {@link CandidatePair} of the
+     * specified <tt>component</tt>, or <tt>null</tt> if it has none.
      */
     protected CandidatePair getValidPair(Component component)
     {
+        CandidatePair validPair = null;
+
         synchronized (validList)
         {
             for (CandidatePair pair : validList)
             {
-                if (pair.getParentComponent() == component)
-                    return pair;
+                if (pair.getParentComponent() == component
+                        && (validPair == null
+                            || pair.getPriority() > validPair.getPriority()))
+                {
+                    validPair = pair;
+                }
             }
         }
-        return null;
+        return validPair;
     }
 
     /**

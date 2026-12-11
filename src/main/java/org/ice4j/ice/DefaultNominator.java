@@ -105,14 +105,16 @@ public class DefaultNominator
 
             CandidatePair validPair = (CandidatePair) ev.getSource();
             Component parentComponent = validPair.getParentComponent();
-            IceMediaStream parentStream = parentComponent.getParentStream();
 
-            // do not nominate pair if there is currently a nominated pair for
+            // do not nominate pair if a pair has already been nominated for
             // the component
-            if (parentStream.validListContainsNomineeForComponent(parentComponent))
+            if (parentComponent.getNominatedPair() != null)
             {
                 logger.debug(() ->
-                        "Keep-alive for pair: " + validPair.toRedactedShortString());
+                        "Ignoring an event for pair "
+                            + validPair.toRedactedShortString()
+                            + ": a pair has already been nominated for "
+                            + parentComponent.toShortString() + ".");
                 return;
             }
         }

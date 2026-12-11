@@ -1875,6 +1875,15 @@ public class Agent
 
     /**
      * Raises <tt>pair</tt>'s nomination flag and schedules a triggered check.
+     * Does nothing if a pair has already been nominated for the
+     * {@link Component} of <tt>pair</tt> (see
+     * {@link Component#getNominatedPair()}): the controlling agent nominates
+     * only one pair per component (RFC 8445, section 8.1.1). The nominated
+     * pair is never reset, so this agent does not nominate another pair when
+     * the connectivity check for the nominated pair fails either. (RFC 8445,
+     * section 7.2.5.3.4, has the check list fail in that case, which this
+     * agent does not do.)
+     * <p>
      * Applications only need to use this method if they disable this
      * <tt>Agent</tt>'s internal nomination and implement their own nominator
      * and turn off nominations in this agent.
@@ -1899,15 +1908,21 @@ public class Agent
         Component parentComponent = pair.getParentComponent();
         IceMediaStream parentStream = parentComponent.getParentStream();
 
-        //If the pair is not already nominated and if its parent component
-        //does not already contain a nominated pair - nominate it.
-        if (!pair.isNominated()
-              && !parentStream.validListContainsNomineeForComponent(
-                      parentComponent))
+        //pair.nominate() records the pair in its component, and this method
+        //is synchronized, so two concurrent calls cannot both get past this
+        //check.
+        if (parentComponent.getNominatedPair() == null)
         {
             logger.debug("verify if nominated pair answer again");
             pair.nominate();
             parentStream.getCheckList().scheduleTriggeredCheck(pair);
+        }
+        else
+        {
+            logger.debug(() ->
+                    "Not nominating " + pair.toRedactedShortString()
+                        + ": a pair has already been nominated for "
+                        + parentComponent.toShortString() + ".");
         }
     }
 
