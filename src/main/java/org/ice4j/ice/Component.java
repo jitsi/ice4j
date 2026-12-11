@@ -290,9 +290,6 @@ public class Component
         //assign foundation.
         agent.getFoundationsRegistry().assignFoundation(candidate);
 
-        //compute priority
-        candidate.computePriority();
-
         synchronized(localCandidates)
         {
             //check if we already have such a candidate (redundant)
@@ -306,6 +303,13 @@ public class Component
                 //tricky to handle on the signalling layer with trickle
                 return false;
             }
+
+            //assign the local preference and compute the priority. We do
+            //this while holding the lock, and for a candidate which we are
+            //about to add, so that the candidate gets a local preference which
+            //none of the candidates of its type in this component has.
+            candidate.assignLocalPreference();
+            candidate.computePriority();
 
             localCandidates.add(candidate);
 
@@ -762,7 +766,7 @@ public class Component
                     if ((cand != cand2)
                             && cand.getTransportAddress().equals(
                                     cand2.getTransportAddress())
-                            && cand.getBase().equals(cand2.getBase())
+                            && haveEqualBases(cand, cand2)
                             && (cand.getPriority() >= cand2.getPriority()))
                     {
                         localCandidates.remove(j);
@@ -782,9 +786,10 @@ public class Component
      * that two candidates can have the same transport address yet have
      * different bases, and these would not be considered redundant. Frequently,
      * a server reflexive candidate and a host candidate will be redundant when
-     * the agent is not behind a NAT. The agent SHOULD eliminate the redundant
-     * candidate with the lower priority which is why we have to run this method
-     * only after prioritizing candidates.
+     * the agent is not behind a NAT. This is called before <tt>cand</tt> is
+     * given a priority (see {@link #addLocalCandidate(LocalCandidate)}), so
+     * priorities play no part: the candidate which is already in this
+     * component is the one that is kept.
      *
      * @param cand the {@link LocalCandidate} that we'd like to check for
      * redundancies.
@@ -801,7 +806,7 @@ public class Component
                 if ((cand != redundantCand)
                         && cand.getTransportAddress().equals(
                                 redundantCand.getTransportAddress())
-                        && cand.getBase().equals(redundantCand.getBase()))
+                        && haveEqualBases(cand, redundantCand))
                 {
                     return redundantCand;
                 }
@@ -809,6 +814,85 @@ public class Component
         }
 
         return null;
+    }
+
+    /**
+     * Determines whether two local candidates have equal bases.
+     *
+     * @param cand a {@link LocalCandidate}.
+     * @param otherCand another {@link LocalCandidate}.
+     * @return <tt>true</tt> if the bases of the two candidates are equal.
+     * @see #areSameCandidate(LocalCandidate, LocalCandidate)
+     */
+    private static boolean haveEqualBases(LocalCandidate cand,
+                                          LocalCandidate otherCand)
+    {
+        return areSameCandidate(cand.getBase(), otherCand.getBase());
+    }
+
+    /**
+     * Determines whether two local candidates stand for the same candidate:
+     * they have the same type and transport address, and either both are their
+     * own base (e.g. host candidates) or their bases stand for the same
+     * candidate. Unlike {@link Candidate#equals(Object)} this does not compare
+     * priorities and foundations: a candidate gets its priority only once it
+     * is known not to be redundant, and one which is rejected never gets one.
+     *
+     * @param cand a {@link LocalCandidate}, or <tt>null</tt>.
+     * @param otherCand another {@link LocalCandidate}, or <tt>null</tt>.
+     * @return <tt>true</tt> if the two stand for the same candidate.
+     */
+    private static boolean areSameCandidate(LocalCandidate cand,
+                                            LocalCandidate otherCand)
+    {
+        if (cand == otherCand)
+            return true;
+        if (cand == null || otherCand == null)
+            return false;
+
+        if (cand.getType() != otherCand.getType()
+                || !cand.getTransportAddress().equals(
+                        otherCand.getTransportAddress()))
+        {
+            return false;
+        }
+
+        LocalCandidate base = cand.getBase();
+        LocalCandidate otherBase = otherCand.getBase();
+
+        if (base == cand || otherBase == otherCand)
+            return base == cand && otherBase == otherCand;
+
+        return areSameCandidate(base, otherBase);
+    }
+
+    /**
+     * Determines whether a local candidate of this component, other than
+     * <tt>candidate</tt> and with the same type, has been assigned the
+     * specified local preference.
+     *
+     * @param candidate the candidate that a local preference is being chosen
+     * for.
+     * @param localPreference the local preference to look for.
+     * @return <tt>true</tt> if another local candidate of this component with
+     * the type of <tt>candidate</tt> has <tt>localPreference</tt>.
+     */
+    boolean isLocalPreferenceInUse(Candidate<?> candidate, int localPreference)
+    {
+        synchronized (localCandidates)
+        {
+            for (LocalCandidate other : localCandidates)
+            {
+                if (other != candidate
+                        && other.getType() == candidate.getType()
+                        && other.hasLocalPreference(localPreference))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**
