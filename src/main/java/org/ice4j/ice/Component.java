@@ -1182,7 +1182,7 @@ public class Component
                 // The selected pair takes the place of any equivalent pair (e.g. the host pair when the selected pair
                 // uses the mapped address of the same socket).
                 keepAlivePairs.removeIf(
-                    existing -> !existing.equals(pair) && isEquivalentForKeepAlive(existing, pair));
+                    existing -> !existing.equals(pair) && haveSameSocketAndRemoteAddress(existing, pair));
             }
             keepAlivePairs.add(pair);
 
@@ -1197,14 +1197,21 @@ public class Component
                 removeKeepAlivePair(evict, "to make room for the selected pair.");
             }
         }
+
+        // The connectivity checks have given consent for the selected pair. The response to a check records the
+        // consent only for a pair which is already selected, so record it here for a pair which succeeded earlier.
+        if (pair != null)
+        {
+            pair.setInitialConsentFreshness();
+        }
     }
 
     /**
      * Adds {@code pair} to the set of keep-alive pairs, unless the set already contains it or a pair equivalent to it
-     * (see {@link #isEquivalentForKeepAlive(CandidatePair, CandidatePair)}), or the set is full and no pair can be
-     * evicted to make room. A failed pair can always be evicted. A succeeded pair can only be evicted for a pair which
-     * has succeeded and has a higher priority, so that remote peers can not displace working pairs by advertising
-     * high-priority candidates for pairs which have not succeeded.
+     * (see {@link #haveSameSocketAndRemoteAddress(CandidatePair, CandidatePair)}), or the set is full and no pair can
+     * be evicted to make room. A failed pair can always be evicted. A succeeded pair can only be evicted for a pair
+     * which has succeeded and has a higher priority, so that remote peers can not displace working pairs by
+     * advertising high-priority candidates for pairs which have not succeeded.
      * @return {@code true} if the pair was added.
      */
     boolean addKeepAlivePair(CandidatePair pair)
@@ -1217,7 +1224,7 @@ public class Component
             }
             for (CandidatePair existing : keepAlivePairs)
             {
-                if (isEquivalentForKeepAlive(existing, pair))
+                if (haveSameSocketAndRemoteAddress(existing, pair))
                 {
                     logger.debug(() -> "Not adding keep-alive pair " + pair.toRedactedShortString()
                             + ", equivalent to " + existing.toRedactedShortString());
@@ -1406,12 +1413,18 @@ public class Component
     }
 
     /**
-     * Two pairs are equivalent for the purpose of keep-alives when they use the same local socket (i.e. their local
-     * candidates have the same base) to reach the same remote address. This is the case for the pair with a host
-     * candidate and the pair with a server reflexive (or otherwise mapped) candidate derived from it. Keeping both
-     * alive is redundant.
+     * Returns whether two pairs use the same local socket (i.e. their local candidates have the same base) to reach
+     * the same remote address. This is the case for the pair with a host candidate and the pair with a server
+     * reflexive (or otherwise mapped) candidate derived from it.
+     * <p>
+     * Two such pairs are equivalent for the purpose of keep-alives: keeping both alive is redundant.
+     * <p>
+     * They are also the same pair for an incoming connectivity check. A check which the remote agent sends on either
+     * of them arrives on the same local socket from the same remote address, and the agent finds it in the check list
+     * as the pair whose local candidate is the base. For this reason
+     * {@link CheckList#handleNominationConfirmed(CandidatePair)} keeps that pair in the check list.
      */
-    private static boolean isEquivalentForKeepAlive(CandidatePair a, CandidatePair b)
+    static boolean haveSameSocketAndRemoteAddress(CandidatePair a, CandidatePair b)
     {
         return getBaseAddress(a).equals(getBaseAddress(b))
             && a.getRemoteCandidate().getTransportAddress().equals(b.getRemoteCandidate().getTransportAddress());
