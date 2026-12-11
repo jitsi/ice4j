@@ -50,16 +50,6 @@ public abstract class Candidate<T extends Candidate<?>>
     public static final int MIN_TYPE_PREFERENCE = 0;
 
     /**
-     * The maximum value for a candidate's local preference.
-     */
-    public static final int MAX_LOCAL_PREFERENCE = 65535;
-
-    /**
-     * The minimum value for a candidate's local preference.
-     */
-    public static final int MIN_LOCAL_PREFERENCE = 0;
-
-    /**
      * The number of bits of a local preference which hold its "other
      * preference", i.e. the preference among candidates which have the same
      * direction preference. The remaining (upper) bits hold the direction
