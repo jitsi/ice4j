@@ -394,6 +394,18 @@ public class CheckList
      * nominated pair, the agent SHOULD cease retransmissions for its check
      * if its pair priority is lower than the lowest-priority nominated pair
      * for that component.
+     * </p><p>
+     * The nominated pair itself is never removed, and neither is another pair which uses the same local socket and the
+     * same remote address (see {@link Component#haveSameSocketAndRemoteAddress(CandidatePair, CandidatePair)}). The
+     * connectivity checks which the remote agent sends on the nominated pair arrive on that socket from that address,
+     * and the agent finds them in the check list as the pair whose local candidate is the base of the socket. This
+     * is the nominated pair itself, or the pair with the host candidate when the nominated pair has a server
+     * reflexive (mapped) candidate.
+     * </p><p>
+     * The remote agent can send such a check at the same time as its success response to the check which nominates
+     * the pair. The check sets the pair in the check list to Waiting, to schedule a triggered check, and it can do so
+     * just before this method runs. If this method removed that pair, the agent would not find the later checks of
+     * the remote agent in the check list, and after its own checks have ended it would reject them.
      * </p>
      *
      * @param nominatedPair the {@link CandidatePair} whose nomination we need
@@ -420,6 +432,7 @@ public class CheckList
         {
             CandidatePair pair = pairsIter.next();
             if (pair.getParentComponent() == cmp
+                 && !Component.haveSameSocketAndRemoteAddress(pair, nominatedPair)
                  &&( pair.getState() == CandidatePairState.WAITING
                      || pair.getState() == CandidatePairState.FROZEN
                      || (pair.getState() == CandidatePairState.IN_PROGRESS
@@ -437,6 +450,7 @@ public class CheckList
             {
                 CandidatePair pair = triggeredPairsIter.next();
                 if (pair.getParentComponent() == cmp
+                    && !Component.haveSameSocketAndRemoteAddress(pair, nominatedPair)
                     &&( pair.getState() == CandidatePairState.WAITING
                         || pair.getState() == CandidatePairState.FROZEN
                         || (pair.getState() == CandidatePairState.IN_PROGRESS
