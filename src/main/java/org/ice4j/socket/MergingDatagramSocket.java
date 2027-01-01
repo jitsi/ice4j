@@ -516,6 +516,7 @@ public class MergingDatagramSocket
                     if (accept(p))
                     {
                         socketToReceiveFrom.accepted(p);
+                        socketToReceiveFrom.maybeUpdateActive();
                         return;
                     }
                     else
@@ -825,7 +826,6 @@ public class MergingDatagramSocket
 
                     buffer.receivedTime = System.currentTimeMillis();
 
-                    maybeUpdateActive();
                     return true;
                 }
                 catch (SocketTimeoutException ste)
@@ -1067,7 +1067,7 @@ public class MergingDatagramSocket
             /**
              * The size of the buffer to allocate.
              */
-            private static final int MAX_PACKET_SIZE = 1500;
+            private static final int MAX_PACKET_SIZE = 4096;
 
             /**
              * The time at which this buffer was filled.

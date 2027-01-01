@@ -197,7 +197,7 @@ abstract class MultiplexingXXXSocketSupport
      * The buffer size of pooled datagram packet used to read from
      * underlying socket.
      */
-    private static final int POOLED_DATAGRAM_PACKET_SIZE = 1500;
+    private static final int POOLED_DATAGRAM_PACKET_SIZE = 4096;
 
     /**
      * A pool of {@link DatagramPacket}s used to receive data from unrelying
